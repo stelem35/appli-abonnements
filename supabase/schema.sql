@@ -16,9 +16,11 @@ create table public.contracts (
   cancel_url text,                                 -- lien du site de résiliation
   notes text,
   target_amount numeric(10, 2) check (target_amount >= 0),            -- montant cible / offre concurrente
+  renewal text not null default 'aucune' check (renewal in ('aucune', 'mensuelle', 'annuelle')), -- reconduction tacite
   status text not null default 'actif' check (status in ('actif', 'a_renegocier', 'resilie')),
   cal_id text,                                     -- calendrier Google « Échéances »
   cal_event_id text,                               -- événement d'alerte associé
+  alert_date date,                                 -- date pour laquelle l'alerte Google a été créée
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );

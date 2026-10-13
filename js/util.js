@@ -16,3 +16,10 @@ export function countdown(d) {
   if (n < 60) return `dans ${n} jours`;
   return `dans ${Math.round(n / 30)} mois`;
 }
+
+// Ajoute n mois en conservant le jour du mois (31 janvier + 1 mois = 28 ou 29 février)
+export function addMonths(d, n) {
+  const y = d.getFullYear(), m = d.getMonth() + n;
+  const last = new Date(y, m + 1, 0).getDate();
+  return new Date(y, m, Math.min(d.getDate(), last));
+}

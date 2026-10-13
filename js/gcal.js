@@ -78,7 +78,7 @@ export async function removeAlert(c) {
 export async function syncAlert(c) {
   const deadline = deadlineOf(c);
   const wanted = c.status !== 'resilie' && deadline && U.daysBetween(new Date(), deadline) >= 0;
-  if (!wanted) { await removeAlert(c); return { cal_id: null, cal_event_id: null }; }
+  if (!wanted) { await removeAlert(c); return { cal_id: null, cal_event_id: null, alert_date: null }; }
 
   const calId = c.cal_id || await echeancesCalId();
   const body = {
@@ -94,9 +94,9 @@ export async function syncAlert(c) {
   if (c.cal_event_id && c.cal_id) {
     try {
       const r = await api(`/calendars/${enc(c.cal_id)}/events/${enc(c.cal_event_id)}`, { method: 'PATCH', body });
-      return { cal_id: c.cal_id, cal_event_id: r.id };
+      return { cal_id: c.cal_id, cal_event_id: r.id, alert_date: U.ymd(deadline) };
     } catch (e) { if (e.status !== 404 && e.status !== 410) throw e; } // supprimé à la main : on le recrée
   }
   const r = await api(`/calendars/${enc(calId)}/events`, { method: 'POST', body });
-  return { cal_id: calId, cal_event_id: r.id };
+  return { cal_id: calId, cal_event_id: r.id, alert_date: U.ymd(deadline) };
 }

@@ -19,6 +19,11 @@ Données dans Supabase (protégées par RLS), alertes via Google Calendar.
 8. Après ta première connexion : **Authentication → Sign In / Providers** → désactiver « Allow new users to sign up »
    pour que personne d'autre ne puisse créer de compte.
 
+### Mises à jour de la base
+
+Les évolutions du schéma sont dans `supabase/migration-*.sql` : à exécuter dans l'ordre, une seule fois, dans le SQL Editor
+(`migration-002-reconduction.sql` : reconduction tacite + suivi de la date d'alerte Google).
+
 ## 2. Lancer en local
 
 ```bash

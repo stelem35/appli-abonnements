@@ -48,6 +48,9 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
 .stack .sec:first-child { margin-top: 4px; }
 .kv { color: var(--muted); font-size: 14px; line-height: 1.5; }
 .kv.pad { padding: 8px 0; }
+.banner { display: flex; align-items: center; gap: 10px; margin: 4px 16px 8px; padding: 10px 12px; border-radius: 12px; font-size: 14px; background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.banner span { flex: 1; min-width: 0; }
+.banner button { color: var(--accent); font-weight: 600; white-space: nowrap; padding: 6px 10px; }
 .lnk { color: var(--accent); }
 .empty { margin: auto; text-align: center; color: var(--muted); padding: 24px; font-size: 15px; line-height: 1.6; }
 

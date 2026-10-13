@@ -14,7 +14,9 @@ const CATS = {
 };
 const STATUS = { actif: 'Actif', a_renegocier: 'À renégocier', resilie: 'Résilié' };
 
-const state = { view: 'dash', contracts: [], filter: 'cours', sort: 'echeance' };
+const RENEWAL = { aucune: 'Aucune (le contrat se termine)', mensuelle: 'Tacite, tous les mois', annuelle: 'Tacite, tous les ans' };
+
+const state = { view: 'dash', contracts: [], filter: 'cours', sort: 'echeance', rolled: 0 };
 
 /* ---------- Calculs ---------- */
 const monthly = c => (c.frequency === 'annuel' ? c.amount / 12 : +c.amount);
@@ -101,7 +103,7 @@ function renderList() {
     const d = deadline(c);
     const cd = !d || c.status === 'resilie' ? '' : `<span class="cd${U.daysBetween(today, d) >= 0 && U.daysBetween(today, d) <= 30 ? ' urgent' : ''}">${U.daysBetween(today, d) < 0 ? 'préavis passé' : U.countdown(d)}</span>`;
     return `<button class="item" style="--k:var(--k-${c.category})" data-id="${c.id}">
-      <span class="main"><b>${esc(c.name)}</b><small>${CATS[c.category]} · ${eur.format(c.amount)}/${c.frequency === 'annuel' ? 'an' : 'mois'}${c.status === 'a_renegocier' ? ' · à renégocier' : ''}</small></span>${cd}</button>`;
+      <span class="main"><b>${esc(c.name)}</b><small>${CATS[c.category]} · ${eur.format(c.amount)}/${c.frequency === 'annuel' ? 'an' : 'mois'}${c.status === 'a_renegocier' ? ' · à renégocier' : ''}${c.renewal === 'annuelle' ? ' · ↻ annuelle' : c.renewal === 'mensuelle' ? ' · ↻ mensuelle' : ''}</small></span>${cd}</button>`;
   }).join('');
   $('#view').innerHTML = `<div class="filters">
       ${chip('cours', 'En cours', state.filter, 'f')}${chip('reneg', 'À renégocier', state.filter, 'f')}${chip('resilie', 'Résiliés', state.filter, 'f')}
@@ -112,11 +114,62 @@ function renderList() {
 function render() {
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.view === state.view));
   (state.view === 'dash' ? renderDash : renderList)();
+  renderBanner();
 }
 
+// Reconduction tacite : une fin d'engagement dépassée est reportée à la prochaine échéance (mois ou année suivante)
+const RENEWAL_MONTHS = { mensuelle: 1, annuelle: 12 };
+function rollEndDate(c) {
+  const step = RENEWAL_MONTHS[c.renewal];
+  if (!step || !c.end_date || c.status === 'resilie') return null;
+  const anchor = U.parseYmd(c.end_date), today = U.startOfDay(new Date());
+  if (anchor >= today) return null;
+  let n = 1, next = U.addMonths(anchor, step);
+  while (next < today) next = U.addMonths(anchor, step * ++n); // calculé depuis la date d'origine : pas de dérive de jour
+  return U.ymd(next);
+}
+
+// L'alerte Google doit être (re)créée si sa date ne correspond plus à la date limite actuelle, ou supprimée si elle n'a plus lieu d'être
+const deadlineWanted = c => c.status !== 'resilie' && !!deadline(c) && U.daysBetween(new Date(), deadline(c)) >= 0;
+const needsAlertSync = c => (deadlineWanted(c) ? c.alert_date !== U.ymd(deadline(c)) : !!c.cal_event_id);
+
 async function reload() {
-  state.contracts = await DB.listContracts();
+  const list = await DB.listContracts();
+  for (let i = 0; i < list.length; i++) {
+    const next = rollEndDate(list[i]);
+    if (!next) continue;
+    try { list[i] = await DB.saveContract({ id: list[i].id, end_date: next }); state.rolled++; }
+    catch { /* retenté au prochain chargement */ }
+  }
+  state.contracts = list;
   render();
+}
+
+function renderBanner() {
+  const el = $('#banner');
+  const pending = state.contracts.filter(needsAlertSync);
+  el.hidden = !pending.length;
+  if (!pending.length) return;
+  const rolled = state.rolled ? `${state.rolled} contrat${state.rolled > 1 ? 's' : ''} reconduit${state.rolled > 1 ? 's' : ''} · ` : '';
+  el.innerHTML = `<span>${rolled}${pending.length} alerte${pending.length > 1 ? 's' : ''} Google à mettre à jour</span><button type="button" class="btn-small" data-act="syncalerts">Mettre à jour</button>`;
+}
+
+// Appelé directement depuis un appui (la fenêtre Google doit s'ouvrir sans délai)
+async function updateAlerts() {
+  const pending = state.contracts.filter(needsAlertSync);
+  const btn = document.querySelector('[data-act="syncalerts"]');
+  if (btn) { btn.disabled = true; btn.textContent = 'Mise à jour…'; }
+  try {
+    if (!GC.hasToken()) await GC.signIn();
+  } catch { toast('Connexion Google refusée : alertes non mises à jour'); render(); return; }
+  let ok = 0, ko = 0;
+  for (const c of pending) {
+    try { await DB.saveContract({ id: c.id, ...(await GC.syncAlert(c)) }); ok++; }
+    catch { ko++; }
+  }
+  if (!ko) state.rolled = 0;
+  await reload();
+  toast(ko ? `${ok} alerte(s) mise(s) à jour, ${ko} en échec` : `${ok} alerte(s) mise(s) à jour dans Google Agenda`);
 }
 
 /* ---------- Fiche contrat ---------- */
@@ -137,6 +190,7 @@ function openForm(c = null) {
       <label>Fin d'engagement<input name="end_date" type="date" value="${c?.end_date || ''}"></label>
       <label>Préavis (jours)<input name="notice_days" type="number" min="0" inputmode="numeric" value="${c?.notice_days ?? 30}"></label>
     </div>
+    <label>Reconduction${sel('renewal', RENEWAL, c?.renewal || 'aucune')}</label>
     <div class="kv" id="dl-hint"></div>
     <details class="more" ${c && (c.start_date || c.cancel_url || c.target_amount != null || c.notes || (c.alert_days ?? 28) !== 28) ? 'open' : ''}>
       <summary>Plus de détails</summary>
@@ -155,11 +209,12 @@ function openForm(c = null) {
   const f = $('#cf');
   const hint = () => {
     const d = f.end_date.value ? U.addDays(U.parseYmd(f.end_date.value), -(+f.notice_days.value || 0)) : null;
-    $('#dl-hint').textContent = !d ? "Renseigne la fin d'engagement pour créer une alerte."
+    const reco = f.renewal.value !== 'aucune' ? ' À chaque échéance, la date est reportée automatiquement.' : '';
+    $('#dl-hint').textContent = (!d ? "Renseigne la fin d'engagement pour créer une alerte."
       : U.daysBetween(new Date(), d) < 0 ? `Date limite pour résilier : ${U.fmtDate(d)} — déjà passée, aucune alerte ne sera créée.`
-      : `Date limite pour résilier : ${U.fmtDate(d)} — l'alerte sera posée dans Google Agenda ce jour-là.`;
+      : `Date limite pour résilier : ${U.fmtDate(d)} — l'alerte sera posée dans Google Agenda ce jour-là.`) + reco;
   };
-  f.end_date.oninput = f.notice_days.oninput = hint; hint();
+  f.end_date.oninput = f.notice_days.oninput = f.renewal.onchange = hint; hint();
 
   const read = () => ({
     name: f.elements.namedItem('name').value.trim(), amount: +f.amount.value, frequency: f.frequency.value, category: f.category.value,
@@ -167,6 +222,7 @@ function openForm(c = null) {
     notice_days: +f.notice_days.value || 0, alert_days: +f.alert_days.value,
     cancel_url: f.cancel_url.value.trim() || null, notes: f.notes.value.trim() || null,
     target_amount: f.target_amount.value === '' ? null : +f.target_amount.value, status: f.status.value,
+    renewal: f.renewal.value,
   });
 
   f.onsubmit = async e => {
@@ -189,7 +245,7 @@ function openForm(c = null) {
         if (!googleOk) msg += ' (alerte Google non synchronisée : connexion refusée)';
         else try {
           const ids = await GC.syncAlert(saved);
-          if (ids.cal_id !== saved.cal_id || ids.cal_event_id !== saved.cal_event_id) saved = await DB.saveContract({ id: saved.id, ...ids });
+          if (ids.cal_id !== saved.cal_id || ids.cal_event_id !== saved.cal_event_id || ids.alert_date !== saved.alert_date) saved = await DB.saveContract({ id: saved.id, ...ids });
           msg += ids.cal_event_id ? ' · alerte créée dans Google Agenda' : '';
         } catch (err) { msg += ` (alerte non synchronisée : ${err.message})`; }
       }
@@ -224,7 +280,7 @@ function openSettings() {
 
 function exportCsv() {
   const cols = [['name', 'Nom'], ['category', 'Catégorie'], ['amount', 'Montant'], ['frequency', 'Fréquence'], ['start_date', 'Début'],
-    ['end_date', 'Fin / renouvellement'], ['notice_days', 'Préavis (j)'], ['target_amount', 'Montant cible'], ['status', 'Statut'], ['cancel_url', 'Lien résiliation'], ['notes', 'Notes']];
+    ['end_date', 'Fin / renouvellement'], ['renewal', 'Reconduction'], ['notice_days', 'Préavis (j)'], ['target_amount', 'Montant cible'], ['status', 'Statut'], ['cancel_url', 'Lien résiliation'], ['notes', 'Notes']];
   const cell = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
   const csv = [cols.map(([, l]) => cell(l)).join(';'), ...state.contracts.map(c => cols.map(([k]) => cell(c[k])).join(';'))].join('\r\n');
   const a = document.createElement('a');
@@ -240,6 +296,7 @@ document.addEventListener('click', e => {
   const act = t.closest('[data-act]')?.dataset.act;
   if (act === 'add') return openForm();
   if (act === 'settings') return openSettings();
+  if (act === 'syncalerts') return updateAlerts();
   if (act === 'close') return closeSheet();
   if (t.id === 'sheet') return closeSheet();
   const tab = t.closest('[data-view]');
