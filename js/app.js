@@ -35,7 +35,9 @@ function toast(msg) {
   const t = $('#toast');
   t.textContent = msg; t.hidden = false;
   clearTimeout(toast.t);
-  toast.t = setTimeout(() => (t.hidden = true), 3200);
+  // Durée proportionnelle à la longueur du message (de 3,2 s à 9 s) ; un appui le ferme plus tôt
+  t.onclick = () => { t.hidden = true; };
+  toast.t = setTimeout(() => (t.hidden = true), Math.min(9000, Math.max(3200, msg.length * 70)));
 }
 const openSheet = html => { $('#sheet-body').innerHTML = html; $('#sheet').hidden = false; };
 const closeSheet = () => { $('#sheet').hidden = true; $('#sheet-body').innerHTML = ''; };
