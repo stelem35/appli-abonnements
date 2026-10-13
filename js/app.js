@@ -208,9 +208,14 @@ function openForm(c = null) {
   </form>`);
   const f = $('#cf');
   const hint = () => {
-    const d = f.end_date.value ? U.addDays(U.parseYmd(f.end_date.value), -(+f.notice_days.value || 0)) : null;
+    const raw = f.end_date.value;
+    // Avec une reconduction, une date dépassée sera reportée à la prochaine échéance dès l'enregistrement
+    const rolled = raw ? rollEndDate({ renewal: f.renewal.value, end_date: raw, status: f.status.value }) : null;
+    const end = rolled || raw;
+    const d = end ? U.addDays(U.parseYmd(end), -(+f.notice_days.value || 0)) : null;
     const reco = f.renewal.value !== 'aucune' ? ' À chaque échéance, la date est reportée automatiquement.' : '';
-    $('#dl-hint').textContent = (!d ? "Renseigne la fin d'engagement pour créer une alerte."
+    const moved = rolled ? `Fin d'engagement reportée au ${U.fmtDate(U.parseYmd(rolled))}. ` : '';
+    $('#dl-hint').textContent = moved + (!d ? "Renseigne la fin d'engagement pour créer une alerte."
       : U.daysBetween(new Date(), d) < 0 ? `Date limite pour résilier : ${U.fmtDate(d)} — déjà passée, aucune alerte ne sera créée.`
       : `Date limite pour résilier : ${U.fmtDate(d)} — l'alerte sera posée dans Google Agenda ce jour-là.`) + reco;
   };
@@ -228,6 +233,8 @@ function openForm(c = null) {
   f.onsubmit = async e => {
     e.preventDefault();
     const fields = read();
+    const rolled = rollEndDate(fields); // reconduction : une fin d'engagement dépassée est reportée tout de suite
+    if (rolled) fields.end_date = rolled;
     const dl = fields.end_date ? GC.deadlineOf(fields) : null;
     const dlPassed = !!dl && U.daysBetween(new Date(), dl) < 0;
     const needAlert = fields.status !== 'resilie' && !!dl && !dlPassed;
@@ -240,6 +247,7 @@ function openForm(c = null) {
     try {
       let saved = await DB.saveContract({ ...fields, id: c?.id });
       let msg = 'Contrat enregistré';
+      if (rolled) msg += ` · fin d'engagement reportée au ${U.fmtDate(U.parseYmd(rolled))}`;
       if (dlPassed && fields.status !== 'resilie') msg += ' · date limite déjà passée, aucune alerte créée';
       if (touchesGoogle) {
         if (!googleOk) msg += ' (alerte Google non synchronisée : connexion refusée)';
