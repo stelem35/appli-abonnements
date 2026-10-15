@@ -1,8 +1,8 @@
 // Service worker minimal : l'app s'ouvre même hors ligne (les contrats, eux, nécessitent le réseau).
-const CACHE = 'abonnements-v1';
+const CACHE = 'abonnements-v2';
 const SHELL = [
   './', 'index.html', 'manifest.webmanifest', 'css/style.css',
-  'js/app.js', 'js/config.js', 'js/util.js', 'js/db.js', 'js/gcal.js',
+  'js/app.js', 'js/config.js', 'js/util.js', 'js/db.js', 'js/gcal.js', 'js/vendor/supabase.js', 'icons/apple-touch-icon.png',
   'icons/icon-192.png', 'icons/icon-512.png',
 ];
 

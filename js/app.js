@@ -145,7 +145,15 @@ async function reload() {
   }
   state.contracts = list;
   render();
+  if (DB.offlineMode.value) toastOffline();
 }
+
+function toastOffline() {
+  let b = document.getElementById('offline-note');
+  if (!b) { b = document.createElement('div'); b.id = 'offline-note'; b.style.cssText = 'position:fixed;left:0;right:0;bottom:0;padding:8px 12px;background:#92400e;color:#fff;text-align:center;font-size:14px;z-index:99'; document.body.appendChild(b); }
+  b.textContent = 'Hors ligne : consultation seule (dernières données connues)';
+}
+window.addEventListener('online', () => { document.getElementById('offline-note')?.remove(); });
 
 function renderBanner() {
   const el = $('#banner');
@@ -342,5 +350,6 @@ $('#login-btn').onclick = async () => {
   if (!DB.isConfigured()) return showLogin();
   DB.sb.auth.onAuthStateChange(ev => { if (ev === 'SIGNED_OUT') showLogin(); });
   const session = await DB.getSession();
-  if (session) await start(); else showLogin();
+  // Hors ligne avec une copie locale : on affiche les contrats en lecture seule plutôt que l'écran de connexion
+  if (session || (!navigator.onLine && DB.hasCache())) await start(); else showLogin();
 })();
