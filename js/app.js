@@ -109,7 +109,7 @@ function renderList() {
   setHead('Contrats');
   const today = new Date();
   let list = state.contracts.filter(c =>
-    state.filter === 'cours' ? c.status !== 'resilie' : state.filter === 'reneg' ? c.status === 'a_renegocier' : c.status === 'resilie');
+    state.filter === 'tous' ? true : state.filter === 'cours' ? c.status !== 'resilie' : state.filter === 'reneg' ? c.status === 'a_renegocier' : c.status === 'resilie');
   list = list.sort(state.sort === 'cout'
     ? (a, b) => monthly(b) - monthly(a)
     : (a, b) => (deadline(a) ? +deadline(a) : Infinity) - (deadline(b) ? +deadline(b) : Infinity));
@@ -119,15 +119,16 @@ function renderList() {
     const cd = !d || c.status === 'resilie' ? '' : `<span class="cd${U.daysBetween(today, d) >= 0 && U.daysBetween(today, d) <= 30 ? ' urgent' : ''}">${U.daysBetween(today, d) < 0 ? 'préavis passé' : U.countdown(d)}</span>`;
     const on = !!sel?.has(c.id);
     return `<button class="item${on ? ' picked' : ''}" style="--k:var(--k-${c.category})" data-id="${c.id}"${sel ? ` aria-pressed="${on}"` : ''}>
-      ${sel ? '<span class="check"></span>' : ''}<span class="main"><b>${esc(c.name)}</b><small>${CATS[c.category]} · ${eur.format(c.amount)}/${c.frequency === 'annuel' ? 'an' : 'mois'}${c.status === 'a_renegocier' ? ' · à renégocier' : ''}${c.renewal === 'annuelle' ? ' · ↻ annuelle' : c.renewal === 'mensuelle' ? ' · ↻ mensuelle' : ''}</small></span>${cd}</button>`;
+      ${sel ? '<span class="check"></span>' : ''}<span class="main"><b>${esc(c.name)}</b><small>${CATS[c.category]} · ${eur.format(c.amount)}/${c.frequency === 'annuel' ? 'an' : 'mois'}${c.status === 'a_renegocier' ? ' · à renégocier' : c.status === 'resilie' && state.filter === 'tous' ? ' · résilié' : ''}${c.renewal === 'annuelle' ? ' · ↻ annuelle' : c.renewal === 'mensuelle' ? ' · ↻ mensuelle' : ''}</small></span>${cd}</button>`;
   }).join('');
   const tools = sel
     ? '<button class="lnk" data-sel="all">Tout cocher</button><button class="lnk" data-sel="none">Tout décocher</button><span class="sp"></span><button class="lnk" data-sel="stop">Terminer</button>'
     : '<button class="lnk" data-sel="start">Sélectionner pour additionner</button>';
   state.visibleIds = list.map(c => c.id);
   $('#view').innerHTML = `<div class="filters">
-      ${chip('cours', 'En cours', state.filter, 'f')}${chip('reneg', 'À renégocier', state.filter, 'f')}${chip('resilie', 'Résiliés', state.filter, 'f')}
-      <span class="sp"></span>${chip('echeance', 'Échéance', state.sort, 's')}${chip('cout', 'Coût', state.sort, 's')}</div>
+      ${chip('tous', 'Tous', state.filter, 'f')}${chip('cours', 'En cours', state.filter, 'f')}${chip('reneg', 'À renégocier', state.filter, 'f')}${chip('resilie', 'Résiliés', state.filter, 'f')}
+      </div>
+    <div class="filters sortrow"><span>Trier par</span>${chip('echeance', 'Échéance', state.sort, 's')}${chip('cout', 'Coût', state.sort, 's')}</div>
     ${list.length || sel ? `<div class="filters seltools">${tools}</div>` : ''}
     <div class="stack">${rows || '<div class="empty">Aucun contrat dans cette liste.</div>'}</div>
     ${sel ? selectionSummary() : ''}`;
