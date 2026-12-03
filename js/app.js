@@ -16,7 +16,7 @@ const STATUS = { actif: 'Actif', a_renegocier: 'À renégocier', resilie: 'Rési
 
 const RENEWAL = { aucune: 'Aucune (le contrat se termine)', mensuelle: 'Tacite, tous les mois', annuelle: 'Tacite, tous les ans' };
 
-const state = { view: 'dash', contracts: [], filter: 'cours', sort: 'echeance', rolled: 0 };
+const state = { view: 'dash', contracts: [], filter: 'cours', sort: 'echeance', rolled: 0, selected: null }; // selected : null hors sélection, sinon ids cochés
 
 /* ---------- Calculs ---------- */
 const monthly = c => (c.frequency === 'annuel' ? c.amount / 12 : +c.amount);
@@ -92,7 +92,20 @@ function renderDash() {
 }
 
 /* ---------- Liste ---------- */
+// Coût cumulé des contrats cochés (la sélection est conservée quand on change de filtre ou de tri)
+function selectionSummary() {
+  const picked = state.contracts.filter(c => state.selected.has(c.id));
+  return `<div class="selsum" aria-live="polite">
+    <div class="kv">${picked.length} contrat${picked.length > 1 ? 's' : ''} sélectionné${picked.length > 1 ? 's' : ''}</div>
+    <div class="totals">
+      <div class="tot"><small>Par mois</small><b>${eur.format(sum(picked, monthly))}</b></div>
+      <div class="tot"><small>Par an</small><b>${eur.format(sum(picked, annual))}</b></div>
+    </div></div>`;
+}
+
 function renderList() {
+  const scroll = $('#view .stack')?.scrollTop || 0;
+  const sel = state.selected;
   setHead('Contrats');
   const today = new Date();
   let list = state.contracts.filter(c =>
@@ -104,19 +117,36 @@ function renderList() {
   const rows = list.map(c => {
     const d = deadline(c);
     const cd = !d || c.status === 'resilie' ? '' : `<span class="cd${U.daysBetween(today, d) >= 0 && U.daysBetween(today, d) <= 30 ? ' urgent' : ''}">${U.daysBetween(today, d) < 0 ? 'préavis passé' : U.countdown(d)}</span>`;
-    return `<button class="item" style="--k:var(--k-${c.category})" data-id="${c.id}">
-      <span class="main"><b>${esc(c.name)}</b><small>${CATS[c.category]} · ${eur.format(c.amount)}/${c.frequency === 'annuel' ? 'an' : 'mois'}${c.status === 'a_renegocier' ? ' · à renégocier' : ''}${c.renewal === 'annuelle' ? ' · ↻ annuelle' : c.renewal === 'mensuelle' ? ' · ↻ mensuelle' : ''}</small></span>${cd}</button>`;
+    const on = !!sel?.has(c.id);
+    return `<button class="item${on ? ' picked' : ''}" style="--k:var(--k-${c.category})" data-id="${c.id}"${sel ? ` aria-pressed="${on}"` : ''}>
+      ${sel ? '<span class="check"></span>' : ''}<span class="main"><b>${esc(c.name)}</b><small>${CATS[c.category]} · ${eur.format(c.amount)}/${c.frequency === 'annuel' ? 'an' : 'mois'}${c.status === 'a_renegocier' ? ' · à renégocier' : ''}${c.renewal === 'annuelle' ? ' · ↻ annuelle' : c.renewal === 'mensuelle' ? ' · ↻ mensuelle' : ''}</small></span>${cd}</button>`;
   }).join('');
+  const tools = sel
+    ? '<button class="lnk" data-sel="all">Tout cocher</button><button class="lnk" data-sel="none">Tout décocher</button><span class="sp"></span><button class="lnk" data-sel="stop">Terminer</button>'
+    : '<button class="lnk" data-sel="start">Sélectionner pour additionner</button>';
+  state.visibleIds = list.map(c => c.id);
   $('#view').innerHTML = `<div class="filters">
       ${chip('cours', 'En cours', state.filter, 'f')}${chip('reneg', 'À renégocier', state.filter, 'f')}${chip('resilie', 'Résiliés', state.filter, 'f')}
       <span class="sp"></span>${chip('echeance', 'Échéance', state.sort, 's')}${chip('cout', 'Coût', state.sort, 's')}</div>
-    <div class="stack">${rows || '<div class="empty">Aucun contrat dans cette liste.</div>'}</div>`;
+    ${list.length || sel ? `<div class="filters seltools">${tools}</div>` : ''}
+    <div class="stack">${rows || '<div class="empty">Aucun contrat dans cette liste.</div>'}</div>
+    ${sel ? selectionSummary() : ''}`;
+  $('#view .stack').scrollTop = scroll;
+}
+
+function changeSelection(action) {
+  if (action === 'start') state.selected = new Set();
+  else if (action === 'stop') state.selected = null;
+  else if (action === 'none') state.selected.clear();
+  else state.visibleIds.forEach(id => state.selected.add(id)); // « Tout cocher » : la liste affichée
+  render();
 }
 
 function render() {
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.view === state.view));
   (state.view === 'dash' ? renderDash : renderList)();
   renderBanner();
+  showNetwork();
 }
 
 // Reconduction tacite : une fin d'engagement dépassée est reportée à la prochaine échéance (mois ou année suivante)
@@ -145,15 +175,23 @@ async function reload() {
   }
   state.contracts = list;
   render();
-  if (DB.offlineMode.value) toastOffline();
 }
 
-function toastOffline() {
-  let b = document.getElementById('offline-note');
-  if (!b) { b = document.createElement('div'); b.id = 'offline-note'; b.style.cssText = 'position:fixed;left:0;right:0;bottom:0;padding:8px 12px;background:#92400e;color:#fff;text-align:center;font-size:14px;z-index:99'; document.body.appendChild(b); }
-  b.textContent = 'Hors ligne : consultation seule (dernières données connues)';
+// État du réseau, toujours affiché (même présentation que les autres applications)
+const isOffline = () => !navigator.onLine || DB.offlineMode.value;
+function showNetwork() {
+  const el = $('#net');
+  el.className = `net ${isOffline() ? 'off' : 'on'}`;
+  el.textContent = isOffline() ? '○ Hors ligne : consultation seule (dernières données connues)' : '● En ligne';
 }
-window.addEventListener('online', () => { document.getElementById('offline-note')?.remove(); });
+window.addEventListener('offline', showNetwork);
+
+// Retour du réseau : on recharge les données à jour
+window.addEventListener('online', async () => {
+  if (DB.offlineMode.value) { try { await reload(); } catch { /* la copie locale reste affichée */ } }
+  showNetwork();
+});
+const OFFLINE_MSG = 'Hors ligne : modification impossible, consultation seule';
 
 function renderBanner() {
   const el = $('#banner');
@@ -242,6 +280,7 @@ function openForm(c = null) {
 
   f.onsubmit = async e => {
     e.preventDefault();
+    if (!navigator.onLine) return toast(OFFLINE_MSG);
     const fields = read();
     const rolled = rollEndDate(fields); // reconduction : une fin d'engagement dépassée est reportée tout de suite
     if (rolled) fields.end_date = rolled;
@@ -273,6 +312,7 @@ function openForm(c = null) {
 
   const del = $('#cf-del');
   if (del) del.onclick = async () => {
+    if (!navigator.onLine) return toast(OFFLINE_MSG);
     if (!del.dataset.sure) { del.dataset.sure = '1'; del.textContent = 'Confirmer la suppression'; return; }
     let googleOk = true;
     if (c.cal_event_id && !GC.hasToken()) { try { await GC.signIn(); } catch { googleOk = false; } }
@@ -293,7 +333,7 @@ function openSettings() {
     <button class="secondary danger" id="s-out">Se déconnecter</button>
     <button class="secondary" data-act="close">Fermer</button>`);
   $('#s-csv').onclick = exportCsv;
-  $('#s-out').onclick = async () => { await DB.signOut(); closeSheet(); state.contracts = []; showLogin(); };
+  $('#s-out').onclick = async () => { await DB.signOut(); closeSheet(); state.contracts = []; state.selected = null; showLogin(); };
 }
 
 function exportCsv() {
@@ -318,10 +358,16 @@ document.addEventListener('click', e => {
   if (act === 'close') return closeSheet();
   if (t.id === 'sheet') return closeSheet();
   const tab = t.closest('[data-view]');
-  if (tab) { state.view = tab.dataset.view; return render(); }
+  if (tab) { state.view = tab.dataset.view; state.selected = null; return render(); }
   const f = t.closest('[data-f]'); if (f) { state.filter = f.dataset.f; return render(); }
   const s = t.closest('[data-s]'); if (s) { state.sort = s.dataset.s; return render(); }
+  const sel = t.closest('[data-sel]'); if (sel) return changeSelection(sel.dataset.sel);
   const item = t.closest('[data-id]');
+  if (item && state.view === 'list' && state.selected) {
+    const id = item.dataset.id;
+    if (!state.selected.delete(id)) state.selected.add(id);
+    return render();
+  }
   if (item) openForm(state.contracts.find(c => c.id === item.dataset.id));
 });
 
@@ -349,7 +395,8 @@ $('#login-btn').onclick = async () => {
   render();
   if (!DB.isConfigured()) return showLogin();
   DB.sb.auth.onAuthStateChange(ev => { if (ev === 'SIGNED_OUT') showLogin(); });
-  const session = await DB.getSession();
   // Hors ligne avec une copie locale : on affiche les contrats en lecture seule plutôt que l'écran de connexion
-  if (session || (!navigator.onLine && DB.hasCache())) await start(); else showLogin();
+  if (!navigator.onLine && DB.hasCache()) return start();
+  const session = await DB.getSession();
+  if (session || (DB.hasCache() && !(await DB.isReachable()))) await start(); else showLogin();
 })();

@@ -48,3 +48,10 @@ end $$;
 
 create trigger contracts_set_updated_at before update on public.contracts
   for each row execute function public.set_updated_at();
+
+-- Anti-pause (visite quotidienne, voir anti-pause/)
+-- Fonction sans aucune donnée, appelée chaque jour pour que le projet gratuit reste actif.
+create or replace function public.ping() returns timestamptz
+language sql stable set search_path = '' as $$ select now() $$;
+
+grant execute on function public.ping() to anon;

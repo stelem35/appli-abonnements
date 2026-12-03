@@ -75,6 +75,22 @@ svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; 
 .fchip { padding: 5px 12px; border-radius: 999px; font-size: 13px; border: 1px solid var(--line); color: var(--muted); }
 .fchip.on { color: var(--accent); border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
 
+/* État du réseau */
+.net { align-self: center; max-width: calc(100% - 32px); text-align: center; font-size: 13px; padding: 3px 10px; border-radius: 999px; margin: 0 16px 6px; border: 1px solid; flex: none; }
+.net.on { color: #1f7a3d; }
+.net.off { color: #000; background: #e8a317; border-color: #e8a317; font-weight: 600; }
+@media (prefers-color-scheme: dark) { .net.on { color: #4ade80; } }
+
+/* Sélection multiple */
+.seltools { gap: 16px; font-size: 14px; }
+.seltools .sp { flex: 1; }
+.check { width: 22px; height: 22px; flex: none; border-radius: 50%; border: 2px solid var(--muted); display: grid; place-items: center; }
+.item.picked .check { background: var(--accent); border-color: var(--accent); }
+.item.picked .check::after { content: ''; width: 5px; height: 10px; border: solid var(--on-accent); border-width: 0 2px 2px 0; transform: translateY(-1px) rotate(45deg); }
+.selsum { border-top: 1px solid var(--line); padding-top: 8px; }
+.selsum .totals { margin-top: 6px; }
+.selsum .tot { padding: 10px 14px; }
+
 /* Feuilles */
 #sheet { position: fixed; inset: 0; display: flex; align-items: flex-end; background: rgba(0, 0, 0, .35); z-index: 10; }
 .sheet-body { background: var(--surface); width: 100%; max-width: 560px; margin: 0 auto; border-radius: 20px 20px 0 0; padding: 20px 16px calc(20px + env(safe-area-inset-bottom)); max-height: 92dvh; overflow: auto; display: flex; flex-direction: column; gap: 12px; }

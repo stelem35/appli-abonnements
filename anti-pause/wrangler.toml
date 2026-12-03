@@ -1,0 +1,10 @@
+name = "abonnements-anti-pause"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+workers_dev = false
+
+[triggers]
+crons = ["17 6 * * *"] # chaque jour à 06 h 17 UTC
+
+[observability]
+enabled = true

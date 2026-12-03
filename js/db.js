@@ -11,7 +11,19 @@ export const sb = isConfigured()
 
 export const signIn = () =>
   sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo: location.origin + location.pathname } });
-export const signOut = () => sb.auth.signOut();
+// La copie locale est effacée à la déconnexion
+export const signOut = async () => {
+  await sb.auth.signOut();
+  try { localStorage.removeItem(CACHE_KEY); } catch { /* stockage bloqué */ }
+};
+// Faux si Supabase ne répond pas (réseau absent ou trop faible, projet en pause)
+export const isReachable = async () => {
+  if (!navigator.onLine) return false;
+  try {
+    await fetch(`${CONFIG.SUPABASE_URL}/auth/v1/health`, { headers: { apikey: CONFIG.SUPABASE_ANON_KEY }, signal: AbortSignal.timeout(5000) });
+    return true;
+  } catch { return false; }
+};
 export const getSession = async () => {
   try { return (await sb.auth.getSession()).data.session; } catch { return null; }
 };
@@ -21,7 +33,11 @@ const CACHE_KEY = 'abonnements-contrats-cache';
 export const hasCache = () => { try { return !!localStorage.getItem(CACHE_KEY); } catch { return false; } };
 export const offlineMode = { value: false };
 
+const readCache = () => { try { return JSON.parse(localStorage.getItem(CACHE_KEY)); } catch { return null; } };
+
 export async function listContracts() {
+  // Sans réseau : la copie locale tout de suite, sans attendre les tentatives de connexion
+  if (!navigator.onLine && hasCache()) { offlineMode.value = true; return readCache(); }
   try {
     const { data, error } = await sb.from('contracts').select('*').order('created_at');
     if (error) throw new Error(error.message);
@@ -29,8 +45,9 @@ export async function listContracts() {
     offlineMode.value = false;
     return data;
   } catch (e) {
-    const raw = (() => { try { return localStorage.getItem(CACHE_KEY); } catch { return null; } })();
-    if (raw && (!navigator.onLine || /fetch|network/i.test(e.message))) { offlineMode.value = true; return JSON.parse(raw); }
+    const cache = readCache();
+    // « Load failed » est le message d'erreur réseau de l'iPhone
+    if (cache && (!navigator.onLine || /fetch|network|load failed/i.test(e.message))) { offlineMode.value = true; return cache; }
     throw e;
   }
 }
